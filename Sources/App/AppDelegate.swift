@@ -28,6 +28,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             startPermissionPolling()
         }
 
+        // Pre-capture thumbnails when user switches between apps
+        viewModel.startThumbnailMonitoring()
+
         print("[WinTab] App launched, hotkey registered")
     }
 

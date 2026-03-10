@@ -19,8 +19,19 @@ class OverlayViewModel: ObservableObject {
     private let thumbnailService = ThumbnailService()
     private let namingEngine = WindowNamingEngine.shared
     private let memoryStore = MemoryStore.shared
-    private var overlayWindow: OverlayWindow?
-    private var toastWindow: OverlayWindow?
+    /// Persistent overlay window — created once, never destroyed.
+    /// SafePanel (ObjC) catches _postWindowNeedsUpdateConstraints
+    /// exceptions so orderOut is safe again.
+    private lazy var overlayPanel: OverlayWindow = {
+        let panel = OverlayWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let hostView = FirstMouseHostingView(rootView: OverlayView(viewModel: self))
+        panel.contentView = hostView
+        return panel
+    }()
+
+    func startThumbnailMonitoring() {
+        thumbnailService.startMonitoring()
+    }
 
     /// Returns discovered window count (0 means toast was shown or no windows).
     @discardableResult
@@ -52,12 +63,10 @@ class OverlayViewModel: ObservableObject {
 
         let count = discovered.count
 
-        // Populate with cached thumbnails (any age) or app icons for instant display
+        // Populate with cached thumbnails for instant display
         for i in discovered.indices {
             if let cached = thumbnailService.cachedThumbnail(for: discovered[i].id) {
                 discovered[i].thumbnail = cached
-            } else {
-                discovered[i].thumbnail = thumbnailService.appIcon(for: discovered[i])
             }
         }
 
@@ -66,7 +75,7 @@ class OverlayViewModel: ObservableObject {
         selectedIndex = 0
         isVisible = true
 
-        // Show panel immediately with stale/icon thumbnails
+        // Resize and reposition the persistent panel
         let screen = screenForFrontmostApp() ?? NSScreen.main ?? NSScreen.screens.first!
         let screenFrame = screen.visibleFrame
         let columns = count >= 5 ? 3 : 2
@@ -83,11 +92,8 @@ class OverlayViewModel: ObservableObject {
         let x = screenFrame.midX - width / 2
         let y = screenFrame.midY - height / 2
 
-        let panel = OverlayWindow(contentRect: NSRect(x: x, y: y, width: width, height: height))
-        let hostView = FirstMouseHostingView(rootView: OverlayView(viewModel: self))
-        panel.contentView = hostView
-        panel.orderFrontRegardless()  // Path A: no makeKey()
-        self.overlayWindow = panel
+        overlayPanel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        overlayPanel.orderFrontRegardless()
 
         // Refresh thumbnails in the background — SwiftUI will re-render automatically
         Task { @MainActor in
@@ -104,14 +110,9 @@ class OverlayViewModel: ObservableObject {
     }
 
     func hideOverlay() {
-        // Order out the window FIRST to remove it from the display cycle,
-        // BEFORE clearing state. Otherwise SwiftUI re-evaluates the body
-        // while the window is still in an active layout pass, causing
-        // an NSException in _postWindowNeedsUpdateConstraints.
-        let panel = overlayWindow
-        overlayWindow = nil
-        panel?.contentView = nil   // detach NSHostingView before orderOut
-        panel?.orderOut(nil)
+        // SafePanel catches the _postWindowNeedsUpdateConstraints
+        // exception in ObjC @try/@catch, so orderOut is safe.
+        overlayPanel.orderOut(nil)
 
         isVisible = false
         windows = []
@@ -212,11 +213,9 @@ class OverlayViewModel: ObservableObject {
         let hostView = NSHostingView(rootView: ToastView())
         panel.contentView = hostView
         panel.orderFrontRegardless()
-        toastWindow = panel
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.toastWindow?.orderOut(nil)
-            self?.toastWindow = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            panel.orderOut(nil)
         }
     }
 

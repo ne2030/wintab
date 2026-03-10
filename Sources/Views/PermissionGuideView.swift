@@ -28,8 +28,6 @@ struct PermissionGuideView: View {
                     description: "Required to capture window thumbnails",
                     isGranted: screenRecordingGranted,
                     action: {
-                        // Request access first to ensure the app appears in the list
-                        PermissionService.shared.requestScreenRecording()
                         PermissionService.shared.openScreenRecordingSettings()
                     }
                 )
@@ -40,6 +38,10 @@ struct PermissionGuideView: View {
         .frame(width: 400)
         .onAppear {
             checkPermissions()
+            // Request screen recording once on appear to register app in TCC list
+            if !screenRecordingGranted {
+                PermissionService.shared.requestScreenRecording()
+            }
             startPollingIfNeeded()
         }
         .onDisappear {

@@ -19,10 +19,6 @@ struct WindowCardView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .cornerRadius(6)
-                } else {
-                    Image(systemName: "macwindow")
-                        .font(.system(size: 32))
-                        .foregroundStyle(.secondary)
                 }
             }
             .overlay(alignment: .topLeading) {

@@ -1,27 +1,14 @@
 import AppKit
 import SwiftUI
+import SafePanel
 
-class OverlayWindow: NSPanel {
-    init(contentRect: NSRect) {
-        super.init(
-            contentRect: contentRect,
-            styleMask: [.nonactivatingPanel, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        self.level = .screenSaver
-        self.isOpaque = false
-        self.backgroundColor = .clear
-        self.titlebarAppearsTransparent = true
-        self.titleVisibility = .hidden
-        self.isMovableByWindowBackground = false
-        self.hidesOnDeactivate = false
-        self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        self.animationBehavior = .utilityWindow
+/// Thin wrapper around SafePanel (ObjC) which catches the
+/// _postWindowNeedsUpdateConstraints NSException that SwiftUI's
+/// NSHostingView triggers during the display cycle.
+class OverlayWindow: SafePanel {
+    convenience init(contentRect: NSRect) {
+        self.init(safeWithContentRect: contentRect)
     }
-
-    // Path A: canBecomeKey is true for compatibility, but we never call makeKey()
-    override var canBecomeKey: Bool { true }
 }
 
 /// NSHostingView subclass that accepts the first mouse click immediately,

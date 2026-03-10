@@ -7,9 +7,16 @@ let package = Package(
         .macOS(.v14)
     ],
     targets: [
+        .target(
+            name: "SafePanel",
+            path: "Sources/SafePanel",
+            publicHeadersPath: "include"
+        ),
         .executableTarget(
             name: "WinTab",
+            dependencies: ["SafePanel"],
             path: "Sources",
+            exclude: ["SafePanel"],
             resources: [
                 .copy("../Resources/Info.plist")
             ]

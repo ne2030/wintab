@@ -2,13 +2,14 @@ import AppKit
 import ScreenCaptureKit
 
 final class ThumbnailService {
-    private let cache = NSCache<NSNumber, CachedThumbnail>()
+    private var cache: [CGWindowID: CachedThumbnail] = [:]
     private let maxThumbnailSize = CGSize(width: 400, height: 300)
     /// Thumbnails older than this are re-captured (window content may have changed)
     private let cacheMaxAge: TimeInterval = 5.0
+    private let cacheCountLimit = 30
 
     /// Wraps NSImage with a timestamp for time-based invalidation
-    private class CachedThumbnail: NSObject {
+    private struct CachedThumbnail {
         let image: NSImage
         let capturedAt: Date
         init(image: NSImage) {
@@ -17,9 +18,52 @@ final class ThumbnailService {
         }
     }
 
-    init() {
-        cache.countLimit = 20
+    // MARK: - Background pre-capture on app activation
+
+    /// Start observing app activations to pre-capture the frontmost window.
+    /// Call once at app launch.
+    func startMonitoring() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+            let pid = app.processIdentifier
+            Task { await self?.preCaptureWindow(for: pid) }
+        }
     }
+
+    /// Capture the topmost window of a recently-activated app.
+    private func preCaptureWindow(for pid: pid_t) async {
+        guard let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
+
+        for entry in windowList {
+            guard let windowPID = entry[kCGWindowOwnerPID as String] as? pid_t, windowPID == pid,
+                  let layer = entry[kCGWindowLayer as String] as? Int, layer == 0,
+                  let windowID = entry[kCGWindowNumber as String] as? CGWindowID,
+                  let boundsDict = entry[kCGWindowBounds as String] as? [String: Any],
+                  let width = boundsDict["Width"] as? CGFloat,
+                  let height = boundsDict["Height"] as? CGFloat,
+                  width > 1 && height > 1 else { continue }
+
+            let ownerName = entry[kCGWindowOwnerName as String] as? String ?? ""
+            let title = entry[kCGWindowName as String] as? String ?? ""
+
+            let window = WindowInfo(
+                id: windowID, ownerName: ownerName, ownerPID: pid,
+                bundleID: nil, title: title, bounds: CGRect(x: 0, y: 0, width: width, height: height),
+                isMinimized: false, isOnScreen: true
+            )
+            if let image = await captureWindow(window) {
+                cache[windowID] = CachedThumbnail(image: image)
+            }
+            return  // only the frontmost window
+        }
+    }
+
+    // MARK: - Bulk capture
 
     /// Capture thumbnails for all windows in parallel
     func captureThumbnails(for windows: [WindowInfo]) async -> [CGWindowID: NSImage] {
@@ -29,8 +73,7 @@ final class ThumbnailService {
         let now = Date()
         var uncached: [WindowInfo] = []
         for window in windows {
-            let key = NSNumber(value: window.id)
-            if let cached = cache.object(forKey: key),
+            if let cached = cache[window.id],
                now.timeIntervalSince(cached.capturedAt) < cacheMaxAge {
                 results[window.id] = cached.image
             } else {
@@ -50,8 +93,16 @@ final class ThumbnailService {
             for await (windowID, image) in group {
                 if let image = image {
                     results[windowID] = image
-                    cache.setObject(CachedThumbnail(image: image), forKey: NSNumber(value: windowID))
+                    cache[windowID] = CachedThumbnail(image: image)
                 }
+            }
+        }
+
+        // Evict oldest entries if over limit
+        if cache.count > cacheCountLimit {
+            let sorted = cache.sorted { $0.value.capturedAt < $1.value.capturedAt }
+            for entry in sorted.prefix(cache.count - cacheCountLimit) {
+                cache.removeValue(forKey: entry.key)
             }
         }
 
@@ -79,8 +130,8 @@ final class ThumbnailService {
 
             let filter = SCContentFilter(desktopIndependentWindow: scWindow)
             let config = SCStreamConfiguration()
-            config.width = Int(maxThumbnailSize.width) * 2  // Retina
-            config.height = Int(maxThumbnailSize.height) * 2
+            config.width = Int(maxThumbnailSize.width)
+            config.height = Int(maxThumbnailSize.height)
             config.scalesToFit = true
             config.showsCursor = false
 
@@ -104,7 +155,7 @@ final class ThumbnailService {
                     .null,
                     .optionIncludingWindow,
                     window.id,
-                    [.bestResolution, .boundsIgnoreFraming]
+                    [.boundsIgnoreFraming]
                 ) else {
                     continuation.resume(returning: nil)
                     return
@@ -119,8 +170,7 @@ final class ThumbnailService {
     /// the window has never been captured. Used for instant overlay display
     /// before fresh thumbnails arrive.
     func cachedThumbnail(for windowID: CGWindowID) -> NSImage? {
-        let key = NSNumber(value: windowID)
-        return cache.object(forKey: key)?.image
+        return cache[windowID]?.image
     }
 
     /// Get app icon as fallback when capture fails
@@ -131,6 +181,6 @@ final class ThumbnailService {
 
     /// Clear the cache (call when overlay dismisses)
     func clearCache() {
-        cache.removeAllObjects()
+        cache.removeAll()
     }
 }
