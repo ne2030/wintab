@@ -1,8 +1,5 @@
 import AppKit
-import os.log
 import SwiftUI
-
-private let logger = Logger(subsystem: "com.wintab", category: "settings")
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     let hotkeyService = HotkeyService()
@@ -86,7 +83,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
 
     @objc private func openSettings() {
-        logger.notice("openSettings() called, hasWindow=\(self.settingsWindow != nil), isVisible=\(self.settingsWindow?.isVisible ?? false)")
         NSApp.setActivationPolicy(.regular)
 
         // Always create a fresh window (previous one was nil'd in windowWillClose).
@@ -106,20 +102,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         guard let window = settingsWindow else { return }
 
-        // Show immediately — orderFrontRegardless works even before the
-        // .accessory → .regular policy change propagates through WindowServer
-        // and even during status-bar menu dismissal.
+        // Temporarily float the window above all others so it stays visible
+        // even while macOS transitions focus back to the previously active app
+        // after the status-bar menu dismisses.
+        window.level = .floating
         window.center()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
 
-        logger.notice("window shown, isVisible=\(window.isVisible), frame=\(window.frame.debugDescription)")
-
-        // After menu dismissal + policy propagation, re-assert activation.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            logger.notice("delayed activate, isVisible=\(window.isVisible), isActive=\(NSApp.isActive)")
+        // After policy propagation + menu dismissal, properly activate
+        // and drop back to normal window level.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
+            window.level = .normal
         }
     }
 
@@ -130,9 +126,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension AppDelegate: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
-        let closingWindow = notification.object as? NSWindow
-        logger.notice("windowWillClose: isSettings=\(closingWindow === self.settingsWindow), title=\(closingWindow?.title ?? "nil", privacy: .public)")
-        guard closingWindow === settingsWindow else { return }
+        guard (notification.object as? NSWindow) === settingsWindow else { return }
         // Release the closed window so openSettings() creates a fresh one.
         settingsWindow = nil
         // Return to accessory mode (no Dock icon) when Settings closes.
