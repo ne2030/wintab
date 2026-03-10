@@ -167,7 +167,9 @@ final class HotkeyService {
     private func handleHotkeyTriggered() {
         if state == .active {
             // Already active — cycle to next
+            stopRepeatTimer()
             cycleNext()
+            startHoldPolling()
             return
         }
 
@@ -175,8 +177,8 @@ final class HotkeyService {
         selectedIndex = 0
         delegate?.hotkeyServiceDidActivate(self)
 
-        // Start polling for key hold. Carbon hotkeys don't fire repeat events,
-        // so we poll CGEventSource to detect if the trigger key stays pressed.
+        // Start polling for key hold using CGEventSource to detect
+        // if the trigger key is physically still pressed.
         startHoldPolling()
     }
 
@@ -193,17 +195,19 @@ final class HotkeyService {
     }
 
     /// Starts a repeat timer for key-hold cycling.
-    /// Carbon hotkeys capture the key event, so CGEventSource.keyState cannot
-    /// reliably detect the held state. Instead we use a pure timer that fires
-    /// after an initial delay and then repeats at a fast interval. The timer
-    /// stops when the overlay leaves the .active state (modifier released,
-    /// ESC pressed, or overlay dismissed).
+    /// Polls CGEventSource to check if the trigger key is physically held.
+    /// If the key is released, the timer stops — cycling only resumes when
+    /// the user presses the trigger key again (Carbon hotkey re-fires).
     private func startHoldPolling() {
         stopRepeatTimer()
 
         // Initial delay before repeat starts (like macOS ~0.35s key repeat delay)
         repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
-            guard let self = self, self.state == .active else { return }
+            guard let self = self, self.state == .active,
+                  CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(self.config.keyCode)) else {
+                self?.stopRepeatTimer()
+                return
+            }
             self.cycleNext()
             self.startRepeatTimer()
         }
@@ -212,7 +216,8 @@ final class HotkeyService {
     private func startRepeatTimer() {
         stopRepeatTimer()
         repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-            guard let self = self, self.state == .active else {
+            guard let self = self, self.state == .active,
+                  CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(self.config.keyCode)) else {
                 self?.stopRepeatTimer()
                 return
             }
