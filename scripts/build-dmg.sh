@@ -4,6 +4,11 @@ set -euo pipefail
 # WindowLens Build Script
 # Creates a .app bundle and optionally a .dmg for distribution
 
+DEV_MODE=false
+if [ "${1:-}" = "--dev" ]; then
+    DEV_MODE=true
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BUILD_DIR="$PROJECT_DIR/.build"
@@ -52,44 +57,52 @@ fi
 
 echo "  App bundle: $APP_BUNDLE"
 
-# Step 3: Code sign (ad-hoc for development, stable for end users who don't rebuild)
-echo "[3/5] Code signing (ad-hoc)..."
-codesign --force --deep --sign - "$APP_BUNDLE" 2>&1 || echo "  Warning: codesign failed (may need Xcode CLI tools)"
-# Reset Accessibility TCC entry so the new signature gets a fresh prompt on next launch
-tccutil reset Accessibility com.wintab.app 2>/dev/null || true
+# Step 3: Code sign with stable developer identity (preserves TCC permissions across rebuilds)
+echo "[3/5] Code signing (SnapLens Dev)..."
+codesign --force --deep --sign "SnapLens Dev" "$APP_BUNDLE" 2>&1 || echo "  Warning: codesign failed (check 'SnapLens Dev' certificate in Keychain)"
 
 # Step 4: Register with Launch Services (required for MenuBarExtra to work)
 echo "[4/5] Registering with Launch Services..."
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_BUNDLE" 2>&1 || true
 
-# Step 5: Create DMG
-echo "[5/5] Creating DMG..."
-rm -f "$DMG_PATH"
+if [ "$DEV_MODE" = true ]; then
+    echo "[5/5] Dev mode: skipping DMG, launching app..."
+    echo ""
+    echo "=== Dev Build Complete ==="
+    echo "  App: $APP_BUNDLE"
+    echo ""
+    echo "Launching $APP_NAME..."
+    open "$APP_BUNDLE"
+else
+    # Step 5: Create DMG
+    echo "[5/5] Creating DMG..."
+    rm -f "$DMG_PATH"
 
-# Create temporary directory for DMG contents
-DMG_TEMP="$BUILD_DIR/dmg-temp"
-rm -rf "$DMG_TEMP"
-mkdir -p "$DMG_TEMP"
+    # Create temporary directory for DMG contents
+    DMG_TEMP="$BUILD_DIR/dmg-temp"
+    rm -rf "$DMG_TEMP"
+    mkdir -p "$DMG_TEMP"
 
-# Copy app to temp directory
-cp -R "$APP_BUNDLE" "$DMG_TEMP/"
+    # Copy app to temp directory
+    cp -R "$APP_BUNDLE" "$DMG_TEMP/"
 
-# Create symlink to /Applications
-ln -s /Applications "$DMG_TEMP/Applications"
+    # Create symlink to /Applications
+    ln -s /Applications "$DMG_TEMP/Applications"
 
-# Create DMG
-hdiutil create -volname "$APP_NAME" \
-    -srcfolder "$DMG_TEMP" \
-    -ov -format UDZO \
-    "$DMG_PATH" 2>&1 | grep -v "^$"
+    # Create DMG
+    hdiutil create -volname "$APP_NAME" \
+        -srcfolder "$DMG_TEMP" \
+        -ov -format UDZO \
+        "$DMG_PATH" 2>&1 | grep -v "^$"
 
-# Cleanup
-rm -rf "$DMG_TEMP"
+    # Cleanup
+    rm -rf "$DMG_TEMP"
 
-echo ""
-echo "=== Build Complete ==="
-echo "  App: $APP_BUNDLE"
-echo "  DMG: $DMG_PATH ($(du -h "$DMG_PATH" | cut -f1))"
-echo ""
-echo "To install: Open $DMG_NAME and drag WinTab to Applications"
-echo "First run: Right-click → Open (bypasses Gatekeeper for unsigned apps)"
+    echo ""
+    echo "=== Build Complete ==="
+    echo "  App: $APP_BUNDLE"
+    echo "  DMG: $DMG_PATH ($(du -h "$DMG_PATH" | cut -f1))"
+    echo ""
+    echo "To install: Open $DMG_NAME and drag WinTab to Applications"
+    echo "First run: Right-click → Open (bypasses Gatekeeper for locally-signed apps)"
+fi
