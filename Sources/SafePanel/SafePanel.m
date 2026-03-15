@@ -22,6 +22,7 @@
         self.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
         self.animationBehavior = NSWindowAnimationBehaviorUtilityWindow;
         self.releasedWhenClosed = NO;
+        self.acceptsMouseMovedEvents = YES;
     }
     return self;
 }
@@ -35,6 +36,21 @@
         // Silently swallow — this is a known macOS display cycle bug
         // when using NSHostingView in panels that are hidden/offscreen.
     }
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+    [NSCursor.arrowCursor set];
+    [super mouseMoved:event];
+}
+
+/// Consume all key events so they don't propagate to apps behind the overlay.
+/// HotkeyService's event monitors still process them before they reach here.
+- (void)keyDown:(NSEvent *)event {
+    // Intentionally not calling super — consumes the event.
+}
+
+/// Prevent AppKit from treating ESC as cancelOperation.
+- (void)cancelOperation:(id)sender {
 }
 
 - (BOOL)canBecomeKeyWindow {

@@ -93,6 +93,7 @@ class OverlayViewModel: ObservableObject {
         let y = screenFrame.midY - height / 2
 
         overlayPanel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        overlayPanel.makeKeyAndOrderFront(nil)
         overlayPanel.orderFrontRegardless()
 
         // Refresh thumbnails in the background — SwiftUI will re-render automatically

@@ -153,8 +153,8 @@ final class HotkeyService {
             return event
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handleKeyDown(event)
-            return event
+            let handled = self?.handleKeyDown(event) ?? false
+            return handled ? nil : event
         }
         localKeyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
             self?.handleKeyUp(event)
@@ -243,8 +243,9 @@ final class HotkeyService {
         }
     }
 
-    private func handleKeyDown(_ event: NSEvent) {
-        guard state == .active else { return }
+    @discardableResult
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
+        guard state == .active else { return false }
 
         switch event.keyCode {
         case UInt16(config.keyCode): // configured trigger key — cycle
@@ -253,48 +254,60 @@ final class HotkeyService {
             if !event.isARepeat {
                 cycleNext()
             }
+            return true
 
         case 53: // ESC — cancel
             stopRepeatTimer()
             state = .idle
             delegate?.hotkeyServiceDidCancel(self)
+            return true
 
         case 15: // R key (keycode 15) — check for Cmd modifier
             if event.modifierFlags.contains(.command) {
                 delegate?.hotkeyServiceDidRequestRename(self)
+                return true
             }
+            return false
 
         case 123: // left
             stopRepeatTimer()
             delegate?.hotkeyServiceDidMoveSelection(self, direction: .left)
+            return true
 
         case 124: // right
             stopRepeatTimer()
             delegate?.hotkeyServiceDidMoveSelection(self, direction: .right)
+            return true
 
         case 125: // down
             stopRepeatTimer()
             delegate?.hotkeyServiceDidMoveSelection(self, direction: .down)
+            return true
 
         case 126: // up
             stopRepeatTimer()
             delegate?.hotkeyServiceDidMoveSelection(self, direction: .up)
+            return true
 
         case 18...25: // 1-8
             let num = Int(event.keyCode) - 17
             if num >= 1 && num <= windowCount {
                 selectedIndex = num - 1
                 delegate?.hotkeyServiceDidSelectIndex(self, index: selectedIndex)
+                return true
             }
+            return false
 
         case 29: // 9
             if 9 <= windowCount {
                 selectedIndex = 8
                 delegate?.hotkeyServiceDidSelectIndex(self, index: 8)
+                return true
             }
+            return false
 
         default:
-            break
+            return false
         }
     }
 
