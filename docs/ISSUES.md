@@ -251,6 +251,44 @@ Option+` pressed (showOverlay)
 └── captureThumbnails() → refresh only cache misses / stale (>5s)
 ```
 
+---
+
+### UI-001: 카드 하이라이트/썸네일 크기 불일치
+
+**Status**: Open
+**Severity**: Medium — visual quality
+**Debug log**: `docs/debug-card-highlight.md`
+
+**Symptom**: 파란 선택 테두리가 썸네일보다 크게 렌더링됨. 내부에 세 영역: 실제 창 + 회색 영역 + 빈 여백.
+
+**Root cause**: ZStack에서 placeholder(`aspectRatio(16/10, .fit)`)와 thumbnail Image가 독립적으로 크기 결정. `.fit` 모드라 썸네일이 placeholder를 채우지 못하고, `.fill` + `.frame(maxWidth:∞)`는 ZStack 자체를 확장시킴.
+
+**시도한 것**:
+1. `.fit` → `.fill` 변경 + `.frame(maxWidth:∞, maxHeight:∞)` → ZStack이 placeholder보다 커짐 (실패)
+2. `.fill` + `.frame()` 제거 → ZStack이 여전히 동일 크기 제안하므로 갭 유지 (부분 개선)
+3. ZStack 대신 `.overlay` 사용 → `.fill`이 overlay bounds 내에서 완전히 채우지 못함 (부분 개선)
+4. `.overlay` + `GeometryReader` + `.frame(width:height:)` → 미검증 (중단)
+
+**핵심 교훈**: SwiftUI ZStack은 모든 children에게 같은 proposed size를 주고 결과는 가장 큰 child 기준. `.overlay`는 base view bounds에 제한. 하지만 `.fill`이 overlay 내에서도 완전히 채우지 못하는 경우가 있어 추가 조사 필요.
+
+**다음 단계**: GeometryReader로 정확한 pixel 크기를 강제하는 접근 검증.
+
+---
+
+### UI-002: Glassmorphism 배경 불투명
+
+**Status**: Open
+**Severity**: Medium — visual quality
+**ADR**: `profile/adr/ADR-010-overlay-background-rendering.md`
+
+**Symptom**: 오버레이 배경이 불투명한 검은색. macOS Cmd+Tab 수준의 frosted glass 효과 필요.
+
+**Root cause**: `NSVisualEffectView`의 material opacity는 시스템 제어. alphaValue를 SwiftUI NSViewRepresentable에서 설정하면 리셋됨. NSScreenSaverWindowLevel에서 `.behindWindow` blur가 제대로 동작하지 않을 수 있음.
+
+**유망한 접근**: NSVisualEffectView를 수동 서브뷰(addSubview)로 넣어 SwiftUI 관리 밖에서 alphaValue 제어. 밝은 배경에서 blur+투명 부분 확인됨. 추가 검증 필요.
+
+---
+
 ### Permission Check Flow
 
 ```

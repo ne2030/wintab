@@ -54,3 +54,30 @@ NSPanel 설정:
 Phase 0 spike를 먼저 돌린 것이 프로젝트에서 가장 중요한 결정이었다. 총 50줄 남짓의 코드로 Path A의 feasibility를 검증했고, 5개 시나리오(패널 표시, 순환, Option release, 포커스 유지, ESC 취소) 전부 통과를 확인한 후에야 본격 구현에 들어갔다. 만약 spike 없이 Path B로 시작했다면, 포커스 복원 버그로 상당한 시간을 낭비했을 것이다.
 
 `hidesOnDeactivate = false` 설정을 빠트리면 패널이 다른 앱 전환 시 숨겨지는 버그가 발생한다는 것을 spike 과정에서 발견한 것도 큰 수확이었다.
+
+---
+
+## Amendment (2026-03-15): makeKeyAndOrderFront 추가
+
+### 변경 사항
+원래 결정: "`makeKey()` 절대 호출하지 않음" → **`makeKeyAndOrderFront` 호출 추가**
+
+### 변경 이유
+Global monitor의 치명적 한계 발견: **이벤트를 관찰만 하고 소비(consume)할 수 없다.**
+
+결과: 오버레이가 보이는 동안 ESC, 방향키, 숫자키 등이 뒤 앱에 그대로 전달됨.
+예) ESC로 오버레이를 닫으면 뒤 앱에서도 ESC 동작 발생.
+
+### 해결 구조
+```
+makeKeyAndOrderFront → 패널이 key window
+→ local monitor 활성화 (return nil로 이벤트 소비 가능)
+→ SafePanel.keyDown: 오버라이드 (responder chain에서도 소비)
+→ SafePanel.cancelOperation: 빈 오버라이드 (ESC 기본 동작 차단)
+```
+
+### 포커스 비탈취는 유지되는가?
+**YES.** `makeKeyAndOrderFront`는 패널을 key window로 만들지만, `nonactivatingPanel` 스타일이므로 앱 자체를 activate하지 않는다. 뒤 앱은 여전히 active 상태를 유지한다. "포커스 비탈취"의 핵심은 앱 activation이지 key window가 아니다.
+
+### 원래 ADR에서 잘못된 부분
+"`makeKey()` 절대 호출하지 않음"은 너무 보수적이었다. spike에서 검증한 것은 "앱이 activate되지 않는 것"이었지, "key window가 되지 않는 것"이 아니었다. nonactivatingPanel + makeKey 조합은 안전하다.
